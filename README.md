@@ -1,26 +1,92 @@
-# QNSS
+# QNSS — GNSS Surveying for QGIS
 
-QNSS is a QGIS plugin for GNSS point measurements and stakeout. It reads NMEA data from a serially connected receiver, averages GNSS epochs, and saves the results to a GeoPackage.
+QNSS is a dockable QGIS plugin for GNSS point measurements and stakeout. It reads NMEA data from a receiver, displays the live position and quality information, and stores measurements in a GeoPackage.
+
+**Languages:** German and English  
+**QGIS:** 3.44–4.x (declared compatibility; see testing note below)  
+**License:** Plugin code: GPL-2.0-or-later. Bundled quasigeoid data: CC BY 4.0 (separate terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+
+## Features
+
+- Live NMEA GNSS position, fix/differential status, satellite count and PDOP.
+- Average a configurable number of GNSS epochs into a 3D point measurement.
+- Optional measurement quality rules, stale-fix/PDOP/correction warnings, outlier filtering and stability display.
+- GeoPackage creation and validation with a fixed QNSS attribute schema. Existing files are not overwritten or converted.
+- Choose one of EPSG:4647, EPSG:25832, EPSG:5650 or EPSG:25833 for new GeoPackages. Existing supported QNSS GeoPackages use their own CRS.
+- Optional DHHN2016 height attribute using the bundled GCG2016/2023 quasigeoid grid. If disabled or outside raster coverage, `Höhe_NHN` is stored as `NULL`; the measurement is still saved.
+- Stakeout from a selected point feature, with a map-picked helper point.
+- German and English interface, selected from the QGIS language setting.
 
 ## Requirements
 
-- QGIS 3.44 through 4.x with `qgis.PyQt.QtSerialPort` available.
-- A GNSS receiver outputting NMEA; GGA is required for position and fix.
-- Optional NMEA GSA and GST sentences provide PDOP and accuracy estimates.
+- QGIS with the `qgis.PyQt.QtSerialPort` module available.
+- A GNSS receiver that outputs NMEA sentences. GGA is required for position/fix; GSA supplies PDOP and GST supplies accuracy estimates where supported by the receiver.
+- A serial connection to the receiver. The operating system and QGIS installation must expose the corresponding port.
+
+The bundled quasigeoid grid is for Germany and provides DHHN2016 heights. Outside its coverage, the `Höhe_NHN` attribute is `NULL`. Coordinate transformation availability depends on the installed QGIS/PROJ coordinate operation databases.
+
+## Installation
+
+### From the QGIS Plugin Repository
+
+After publication, search for **QNSS** in **Plugins → Manage and Install Plugins** and install it.
+
+### Manual installation
+
+1. Download or clone this repository.
+2. Copy the `qnss` directory into the active QGIS profile's `python/plugins` directory.
+3. Restart QGIS, open **Plugins → Manage and Install Plugins**, and enable **QNSS**.
 
 ## Use
 
-Enable QNSS from the QGIS Plugin Manager and open it from the toolbar or Plugins menu. Connect to the receiver, create a GeoPackage or open a valid QNSS GeoPackage, set the epoch count, and start a measurement. For stakeout, select a point feature and choose a helper point on the map.
+1. Open QNSS from its toolbar icon or the Plugins menu.
+2. Select a serial port and baud rate, then connect to the receiver.
+3. In **Settings**, choose the CRS for newly created GeoPackages and configure quality options.
+4. Create a new GeoPackage or open an existing QNSS GeoPackage. Existing files are checked before they are loaded and are not modified when their schema is unsupported.
+5. Set the number of epochs and start a measurement. QNSS averages accepted epochs and saves a point when the count is reached.
+6. For stakeout, select a point in an active point layer, transfer it to the stakeout tab, and click the map to set a helper point.
 
-New GeoPackages can use EPSG:4647, EPSG:25832, EPSG:5650 or EPSG:25833. Settings are stored in `settings.json`; the interface is available in German and English.
+Settings are stored in `qnss/settings.json` beside the plugin files. The QGIS interface language is read from the QGIS locale setting; translations are in `qnss/i18n/de.json` and `qnss/i18n/en.json`.
 
-The bundled GCG2016/2023 quasigeoid grid provides DHHN2016 height information for Germany. If DHHN height storage is disabled or a position is outside the grid, the `Höhe_NHN` attribute is `NULL`. See `THIRD_PARTY_NOTICES.md` for BKG attribution and data licensing.
+## GeoPackage schema
 
-## Other
+The measurement layer is named `messungen`. It contains easting and northing, NHN and ellipsoidal height, 2D accuracy, PDOP, satellite count, height accuracy, epoch count, GPS time and date. Coordinates and saved heights are rounded to three decimal places. The `Datum` field uses `YYYY.MM.DD`.
 
-AI-Assisted Code.
-Only tested on Windows.
+The GeoPackage is a 3D point layer. When the `Höhe_NHN` attribute is `NULL`, the geometry's Z coordinate uses the ellipsoidal height so the feature remains a valid 3D point.
 
-## License
+## Development and compatibility
 
-QNSS source code: GPL-2.0-or-later (`LICENSE`). Bundled quasigeoid data: CC BY 4.0 (`THIRD_PARTY_NOTICES.md`).
+The plugin uses QGIS-provided `qgis.PyQt` and PyQGIS APIs with Qt 5/Qt 6 compatibility helpers.
+
+## Data attribution
+
+The bundled `qnss/GCG2016v2023.tif` is based on the BKG GCG2016/2023 quasigeoid dataset. It is distributed under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution and source details.
+
+## Lizenz / License
+
+The QNSS plugin source code is licensed under the GNU General Public License, version 2 or any later version. See [LICENSE](LICENSE). This license does not replace the separate license and attribution requirements for bundled third-party data.
+
+---
+
+# QNSS — GNSS-Vermessung für QGIS
+
+QNSS ist ein andockbares QGIS-Plugin für GNSS-Punktmessungen und Absteckungen. Es liest NMEA-Daten eines Empfängers ein, zeigt Position und Qualitätswerte live an und speichert Messungen in einem GeoPackage.
+
+## Funktionen
+
+- Live-Position, Fix-/Differentialstatus, Satellitenzahl und PDOP.
+- Mittelung einer einstellbaren Anzahl GNSS-Epochen zu einem 3D-Punkt.
+- Optionale Qualitätsregeln, Warnungen, Ausreißerprüfung und Stabilitätsanzeige.
+- Erstellung und Prüfung von GeoPackages mit festem QNSS-Attributschema. Vorhandene Dateien werden nicht überschrieben oder konvertiert.
+- KBS-Auswahl für neue GeoPackages: EPSG:4647, EPSG:25832, EPSG:5650 oder EPSG:25833.
+- Optionale DHHN2016-Höhe mit dem mitgelieferten GCG2016/2023-Quasigeoid. Wenn die Option ausgeschaltet oder die Position außerhalb der Rasterabdeckung ist, wird `Höhe_NHN` als `NULL` gespeichert; die Messung wird trotzdem gespeichert.
+- Absteckung zu einem ausgewählten Punkt mit Kartenklick als Hilfspunkt.
+- Deutsche und englische Oberfläche gemäß QGIS-Spracheinstellung.
+
+## Voraussetzungen und Installation
+
+Benötigt wird eine QGIS-Installation mit `qgis.PyQt.QtSerialPort` sowie ein GNSS-Empfänger, der NMEA-Sätze ausgibt. Für die Installation aus dem Quellcode den Ordner `qnss` in den Plugin-Ordner des aktiven QGIS-Profils kopieren, QGIS neu starten und QNSS im Plugin-Manager aktivieren.
+
+Die Einstellungen liegen in `qnss/settings.json`. Die Übersetzungen liegen in `qnss/i18n/`. Das Quasigeoid-Raster deckt Deutschland ab; außerhalb der Rasterabdeckung ist das Attribut `Höhe_NHN` `NULL`.
+
+Der Plugin-Code steht unter GPL-2.0-or-later. Für das mitgelieferte BKG-Quasigeoid gelten separate CC BY 4.0-Bedingungen und Quellenangaben; siehe [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
