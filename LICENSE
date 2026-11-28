@@ -1,0 +1,11 @@
+SPDX-License-Identifier: GPL-2.0-or-later
+
+QNSS plugin source code is licensed under the GNU General Public License,
+version 2 or (at your option) any later version.
+
+The full license text is available at:
+https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+
+This license applies to the QNSS source code. It does not replace or modify
+the separate license terms for third-party assets documented in
+THIRD_PARTY_NOTICES.md.

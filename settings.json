@@ -1,0 +1,18 @@
+{
+  "rules_enabled": true,
+  "min_quality_enabled": false,
+  "min_quality_rank": 4,
+  "stale_enabled": true,
+  "stale_seconds": 5.0,
+  "pdop_enabled": true,
+  "pdop_limit": 3.0,
+  "correction_enabled": true,
+  "outlier_enabled": true,
+  "outlier_xy": 0.5,
+  "outlier_z": 0.75,
+  "stability_enabled": true,
+  "stability_xy": 0.05,
+  "stability_z": 0.1,
+  "gpkg_epsg": "EPSG:4647",
+  "store_nhn_height": true
+}

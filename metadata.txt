@@ -1,0 +1,20 @@
+[general]
+name=QNSS
+qgisMinimumVersion=3.44
+qgisMaximumVersion=4.99
+description=GNSS surveying and stakeout using NMEA receivers
+version=1.0.0
+author=QNSS contributors
+email=REPLACE_WITH_CONTACT_EMAIL
+about=GNSS field surveying and stakeout using NMEA receivers. Requires a QGIS build with qgis.PyQt.QtSerialPort and a receiver that outputs NMEA. DHHN2016 heights use the bundled BKG GCG2016/2023 quasigeoid dataset for Germany. See README for details.
+category=Vector
+icon=icon.png
+homepage=https:https://github.com/QNSS-Support/QNSS
+repository=https://github.com/QNSS-Support/QNSS
+tracker=https://github.com/QNSS-Support/QNSS/issues
+license=GPL-2.0-or-later
+license_file=LICENSE
+tags=GNSS, GPS, surveying, stakeout, NMEA
+experimental=False
+deprecated=False
+changelog=1.0.0: Initial public release; GNSS measurement, stakeout, GeoPackage storage, quality options, German/English UI, and QGIS 3/4 compatibility.
