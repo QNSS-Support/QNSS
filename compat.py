@@ -42,4 +42,13 @@ try:
     GEOMETRY_POINT = Qgis.GeometryType.Point
 except (ImportError, AttributeError):
     from qgis.core import QgsWkbTypes
-    GEOMETRY_POINT = QgsWkbTypes.PointGeometry
+    geometry_scope = getattr(QgsWkbTypes, "GeometryType", None)
+    GEOMETRY_POINT = getattr(geometry_scope, "Point", None)
+    if GEOMETRY_POINT is None:
+        GEOMETRY_POINT = getattr(QgsWkbTypes, "PointGeometry")
+
+from qgis.core import QgsVectorFileWriter
+from qgis.gui import QgsVertexMarker
+
+WRITER_NO_ERROR = enum_value(QgsVectorFileWriter, "WriterError", "NoError")
+MARKER_ICON_CROSS = enum_value(QgsVertexMarker, "IconType", "ICON_CROSS")

@@ -21,7 +21,8 @@ from .nmea import NmeaParser
 from .i18n import Translator
 from .compat import (DOCK_LEFT, DOCK_RIGHT, SERIAL_READ_ONLY, SELECT_ROWS,
     NO_EDIT_TRIGGERS, FILE_ACCEPT_SAVE, FILE_ANY_FILE, FILE_DONT_CONFIRM_OVERWRITE,
-    FIELD_DOUBLE, FIELD_INT, FIELD_STRING, GEOMETRY_POINT, MESSAGE_YES, MESSAGE_NO)
+    FIELD_DOUBLE, FIELD_INT, FIELD_STRING, GEOMETRY_POINT, WRITER_NO_ERROR,
+    MARKER_ICON_CROSS, MESSAGE_YES, MESSAGE_NO)
 
 
 class SurveyDock(QDockWidget):
@@ -475,7 +476,7 @@ class SurveyDock(QDockWidget):
                                            QgsProject.instance()).transform(position)
         if self.position_marker is None:
             self.position_marker = QgsVertexMarker(canvas)
-            self.position_marker.setIconType(QgsVertexMarker.ICON_CROSS)
+            self.position_marker.setIconType(MARKER_ICON_CROSS)
             self.position_marker.setIconSize(16)
             self.position_marker.setColor(QColor(220, 35, 35))
             self.position_marker.setPenWidth(3)
@@ -609,7 +610,7 @@ class SurveyDock(QDockWidget):
             memory, path, QgsProject.instance().transformContext(), opts)
         result_is_sequence = isinstance(result, (tuple, list))
         error_code = result[0] if result_is_sequence else result
-        if error_code != QgsVectorFileWriter.NoError:
+        if error_code != WRITER_NO_ERROR:
             error_text = next((value for value in result[1:] if isinstance(value, str) and value), "") if result_is_sequence else ""
             QMessageBox.critical(self, self.t("gpkg.write.failed.title"),
                                  error_text or self.t("gpkg.schema.write_error", error=error_code))
