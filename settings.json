@@ -14,5 +14,8 @@
   "stability_xy": 0.05,
   "stability_z": 0.1,
   "gpkg_epsg": "EPSG:4647",
-  "store_nhn_height": true
+  "store_nhn_height": true,
+  "antenna_height": 0.0,
+  "baud_rate": "115200",
+  "capture_extra_attributes": false
 }

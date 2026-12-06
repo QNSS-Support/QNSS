@@ -14,13 +14,13 @@ from qgis.PyQt.QtWidgets import (QDockWidget, QWidget, QVBoxLayout, QHBoxLayout,
 from qgis.PyQt.QtSerialPort import QSerialPort, QSerialPortInfo
 from qgis.core import (QgsProject, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
     QgsPointXY, QgsVectorLayer, QgsFeature, QgsGeometry, QgsField, QgsFields,
-    QgsVectorFileWriter, QgsWkbTypes, QgsRasterLayer, QgsPoint)
+    QgsVectorFileWriter, QgsVectorLayerUtils, QgsWkbTypes, QgsRasterLayer, QgsPoint)
 from qgis.gui import QgsMapToolEmitPoint, QgsVertexMarker
 
 from .nmea import NmeaParser
 from .i18n import Translator
 from .compat import (DOCK_LEFT, DOCK_RIGHT, SERIAL_READ_ONLY, SELECT_ROWS,
-    NO_EDIT_TRIGGERS, FILE_ACCEPT_SAVE, FILE_ANY_FILE, FILE_DONT_CONFIRM_OVERWRITE,
+    EDIT_TRIGGERS, ITEM_IS_EDITABLE, FILE_ACCEPT_SAVE, FILE_ANY_FILE, FILE_DONT_CONFIRM_OVERWRITE,
     FIELD_DOUBLE, FIELD_INT, FIELD_STRING, GEOMETRY_POINT, WRITER_NO_ERROR,
     MARKER_ICON_CROSS, MESSAGE_YES, MESSAGE_NO)
 
@@ -64,6 +64,8 @@ class SurveyDock(QDockWidget):
             "outlier_enabled": True, "outlier_xy": 0.50, "outlier_z": 0.75,
             "stability_enabled": True, "stability_xy": 0.05, "stability_z": 0.10,
             "gpkg_epsg": "EPSG:4647", "store_nhn_height": True,
+            "antenna_height": 0.0, "baud_rate": "115200",
+            "capture_extra_attributes": False,
         }
         try:
             with open(self.settings_path, "r", encoding="utf-8") as settings_file:
@@ -106,6 +108,9 @@ class SurveyDock(QDockWidget):
             "stability_xy": self.stability_xy.value(), "stability_z": self.stability_z.value(),
             "gpkg_epsg": self.gpkg_crs.currentData(),
             "store_nhn_height": self.store_nhn_height.isChecked(),
+            "antenna_height": self.antenna_height.value(),
+            "baud_rate": self.baud.currentText(),
+            "capture_extra_attributes": self.capture_extra_attributes.isChecked(),
         }
         temporary_path = self.settings_path + ".tmp"
         try:
@@ -155,7 +160,9 @@ class SurveyDock(QDockWidget):
         conn = QGroupBox(self.t("dock.connection.group"))
         row = QHBoxLayout(conn)
         self.port = QComboBox()
-        self.baud = QComboBox(); self.baud.addItems(["4800", "9600", "19200", "38400", "57600", "115200"]); self.baud.setCurrentText("115200")
+        self.baud = QComboBox(); self.baud.addItems(["4800", "9600", "19200", "38400", "57600", "115200"])
+        baud_index = self.baud.findText(self.preferences["baud_rate"])
+        self.baud.setCurrentIndex(baud_index if baud_index >= 0 else self.baud.findText("115200"))
         refresh = QPushButton("↻"); refresh.setToolTip(self.t("dock.connection.refresh")); refresh.clicked.connect(self._ports_refresh)
         self.connect_btn = QPushButton(self.t("dock.action.connect")); self.connect_btn.clicked.connect(self._toggle_serial)
         row.addWidget(QLabel("COM")); row.addWidget(self.port, 1); row.addWidget(QLabel("Baud")); row.addWidget(self.baud); row.addWidget(refresh); row.addWidget(self.connect_btn)
@@ -209,9 +216,12 @@ class SurveyDock(QDockWidget):
         create_btn = QPushButton(self.t("dock.gpkg.create")); create_btn.clicked.connect(self._create_gpkg_dialog)
         file_row.addWidget(self.layer_label, 1); file_row.addWidget(open_btn); file_row.addWidget(create_btn)
         layout.addLayout(file_row)
-        self.table = QTableWidget(0, 10)
-        self.table.setHorizontalHeaderLabels([self.t("table.fid"), self.t("table.easting"), self.t("table.northing"), self.t("table.height_nhn"), self.t("table.height_ellipsoid"), self.t("table.accuracy_2d"), self.t("table.pdop"), self.t("table.satellites"), self.t("table.gps_time"), self.t("table.date")])
-        self.table.setSelectionBehavior(SELECT_ROWS); self.table.setEditTriggers(NO_EDIT_TRIGGERS)
+        self.table = QTableWidget(0, 1)
+        self.table_field_names = ["fid"]
+        self._table_updating = False
+        self.table.setHorizontalHeaderLabels([self.t("table.fid")])
+        self.table.setSelectionBehavior(SELECT_ROWS); self.table.setEditTriggers(EDIT_TRIGGERS)
+        self.table.itemChanged.connect(self._table_item_changed)
         layout.addWidget(self.table, 1)
         actions = QHBoxLayout()
         reload_btn = QPushButton(self.t("table.refresh"))
@@ -250,6 +260,13 @@ class SurveyDock(QDockWidget):
         self.store_nhn_height = QCheckBox(self.t("settings.height.nhn"))
         self.store_nhn_height.setChecked(self.preferences["store_nhn_height"])
         layout.addWidget(self.store_nhn_height)
+        self.antenna_height = self._double_setting(self.preferences["antenna_height"], 0.0, 20.0, 3)
+        height_form = QFormLayout()
+        height_form.addRow(self.t("settings.antenna.height"), self.antenna_height)
+        layout.addLayout(height_form)
+        self.capture_extra_attributes = QCheckBox(self.t("settings.capture.extra_attributes"))
+        self.capture_extra_attributes.setChecked(self.preferences["capture_extra_attributes"])
+        layout.addWidget(self.capture_extra_attributes)
 
         quality = QGroupBox(self.t("settings.quality.group"))
         qrow = QHBoxLayout(quality)
@@ -305,7 +322,8 @@ class SurveyDock(QDockWidget):
 
         toggles = (self.rules_enabled, self.min_quality_enabled, self.stale_enabled,
                    self.pdop_enabled, self.correction_enabled, self.outlier_enabled,
-                   self.stability_enabled, self.store_nhn_height)
+                   self.stability_enabled, self.store_nhn_height,
+                   self.capture_extra_attributes)
         for widget in toggles:
             widget.toggled.connect(self._save_preferences)
         self.gpkg_crs.currentIndexChanged.connect(self._save_preferences)
@@ -314,6 +332,8 @@ class SurveyDock(QDockWidget):
         for widget in (self.stale_seconds, self.pdop_limit, self.outlier_xy, self.outlier_z,
                        self.stability_xy, self.stability_z):
             widget.valueChanged.connect(self._save_preferences)
+        self.antenna_height.valueChanged.connect(self._save_preferences)
+        self.baud.currentTextChanged.connect(self._save_preferences)
         self._update_settings_enabled()
 
     def _build_stake(self, tab):
@@ -374,12 +394,13 @@ class SurveyDock(QDockWidget):
 
     def _handle_fix(self, fix):
         xy = self._to_project(fix.longitude, fix.latitude)
-        nhn = self._height_nhn(fix.longitude, fix.latitude, fix.ellipsoid_height)
+        ellipsoid_height = fix.ellipsoid_height - self.antenna_height.value()
+        nhn = self._height_nhn(fix.longitude, fix.latitude, ellipsoid_height)
         self.current_fix = (fix, xy, nhn)
         self.last_fix_monotonic = time.monotonic()
         self.live_xy.setText(self.t("dock.position.coordinates_value", x=xy.x(), y=xy.y()))
-        self.live_h.setText(self.t("dock.position.heights_value", ellipsoid=fix.ellipsoid_height, nhn=nhn)
-                            if nhn is not None else self.t("dock.position.height_outside", ellipsoid=fix.ellipsoid_height))
+        self.live_h.setText(self.t("dock.position.heights_value", ellipsoid=ellipsoid_height, nhn=nhn)
+                            if nhn is not None else self.t("dock.position.height_outside", ellipsoid=ellipsoid_height))
         fix_status = self._fix_status(fix)
         self.live_quality.setText(fix_status)
         self.live_meta.setText(f"{fix.satellites} / {self._number(fix.pdop, 2)}")
@@ -389,7 +410,7 @@ class SurveyDock(QDockWidget):
         if self.show_position.isChecked():
             self._show_fix_on_canvas(xy)
         if self._measuring and self._measurement_fix_accepted(fix):
-            self.epochs.append((fix, xy, nhn))
+            self.epochs.append((fix, xy, nhn, ellipsoid_height))
             self.progress.setValue(len(self.epochs))
             self._update_stability()
             if len(self.epochs) >= self.epoch_count.value(): self._finish_measurement()
@@ -424,7 +445,7 @@ class SurveyDock(QDockWidget):
             return None
         xs = [entry[1].x() for entry in self.epochs]
         ys = [entry[1].y() for entry in self.epochs]
-        hs = [entry[0].ellipsoid_height for entry in self.epochs]
+        hs = [entry[3] for entry in self.epochs]
         mean_x, mean_y, mean_h = statistics.mean(xs), statistics.mean(ys), statistics.mean(hs)
         xy_rms = math.sqrt(statistics.mean((x - mean_x) ** 2 + (y - mean_y) ** 2
                                            for x, y in zip(xs, ys)))
@@ -562,19 +583,47 @@ class SurveyDock(QDockWidget):
     def _is_plugin_layer(self, layer):
         if not layer or not layer.isValid():
             return False
-        expected = {
-            "Rechtswert": FIELD_DOUBLE, "Hochwert": FIELD_DOUBLE,
-            "Genauigkeit 2D": FIELD_DOUBLE, "PDOP": FIELD_DOUBLE,
-            "Satelliten": FIELD_INT, "Höhe_NHN": FIELD_DOUBLE,
-            "Höhe_Ellipsoid": FIELD_DOUBLE, "Genauigkeit Höhe": FIELD_DOUBLE,
-            "Epochen": FIELD_INT, "Uhrzeit_GPS": FIELD_STRING,
-            "Datum": FIELD_STRING,
-        }
+        expected = self._required_plugin_schema()
         actual = {field.name(): field.type() for field in layer.fields() if field.name().lower() != "fid"}
-        return (actual == expected
+        return (all(actual.get(name) == field_type for name, field_type in expected.items())
                 and QgsWkbTypes.geometryType(layer.wkbType()) == GEOMETRY_POINT
                 and QgsWkbTypes.hasZ(layer.wkbType())
                 and layer.crs().authid() in {crs.authid() for crs in self._supported_crs})
+
+    @staticmethod
+    def _required_plugin_schema():
+        return {
+            "Rechtswert": FIELD_DOUBLE, "Hochwert": FIELD_DOUBLE,
+            "PDOP": FIELD_DOUBLE,
+            "Satelliten": FIELD_INT, "Höhe_NHN": FIELD_DOUBLE,
+            "Höhe_Ellipsoid": FIELD_DOUBLE,
+            "Epochen": FIELD_INT, "Uhrzeit_GPS": FIELD_STRING,
+            "Datum": FIELD_STRING,
+        }
+
+    def _set_plugin_fields_read_only(self):
+        form_config = self.layer.editFormConfig()
+        managed_fields = set(self._required_plugin_schema())
+        for index, field in enumerate(self.layer.fields()):
+            if field.name() in managed_fields:
+                form_config.setReadOnly(index, True)
+        self.layer.setEditFormConfig(form_config)
+
+    def _has_extra_attributes(self):
+        managed_fields = set(self._required_plugin_schema())
+        return any(field.name().lower() != "fid" and field.name() not in managed_fields
+                   for field in self.layer.fields())
+
+    @staticmethod
+    def _variant_value(value):
+        """Return a Python value for Qt 5 QVariant and Qt 6 native values."""
+        if value is None:
+            return None
+        is_null = getattr(value, "isNull", None)
+        if callable(is_null) and is_null():
+            return None
+        unwrap = getattr(value, "value", None)
+        return unwrap() if callable(unwrap) else value
 
     def _activate_gpkg(self, path, candidate):
         wanted = os.path.normcase(os.path.abspath(path))
@@ -588,6 +637,7 @@ class SurveyDock(QDockWidget):
                 existing = project_layer
                 break
         self.layer = existing or candidate
+        self._set_plugin_fields_read_only()
         crs_index = self.gpkg_crs.findData(self.layer.crs().authid())
         if crs_index >= 0:
             self.gpkg_crs.setCurrentIndex(crs_index)
@@ -601,7 +651,7 @@ class SurveyDock(QDockWidget):
 
     def _create_gpkg(self, path):
         fields = QgsFields()
-        for name, typ in [("Rechtswert", FIELD_DOUBLE), ("Hochwert", FIELD_DOUBLE), ("Höhe_NHN", FIELD_DOUBLE), ("Höhe_Ellipsoid", FIELD_DOUBLE), ("Genauigkeit 2D", FIELD_DOUBLE), ("PDOP", FIELD_DOUBLE), ("Satelliten", FIELD_INT), ("Genauigkeit Höhe", FIELD_DOUBLE), ("Epochen", FIELD_INT), ("Uhrzeit_GPS", FIELD_STRING), ("Datum", FIELD_STRING)]:
+        for name, typ in [("Rechtswert", FIELD_DOUBLE), ("Hochwert", FIELD_DOUBLE), ("Höhe_NHN", FIELD_DOUBLE), ("Höhe_Ellipsoid", FIELD_DOUBLE), ("PDOP", FIELD_DOUBLE), ("Satelliten", FIELD_INT), ("Epochen", FIELD_INT), ("Uhrzeit_GPS", FIELD_STRING), ("Datum", FIELD_STRING)]:
             fields.append(QgsField(name, typ))
         opts = QgsVectorFileWriter.SaveVectorOptions(); opts.driverName = "GPKG"; opts.layerName = "messungen"; opts.fileEncoding = "UTF-8"
         memory = QgsVectorLayer(f"PointZ?crs={self.gpkg_crs.currentData()}", "messungen", "memory")
@@ -641,24 +691,46 @@ class SurveyDock(QDockWidget):
             self.epochs = []; self.progress.setValue(0); self.stability_label.clear(); return
         x = round(statistics.mean(item[1].x() for item in fixes), 3)
         y = round(statistics.mean(item[1].y() for item in fixes), 3)
-        ell = round(statistics.mean(item[0].ellipsoid_height for item in fixes), 3)
+        ell = round(statistics.mean(item[3] for item in fixes), 3)
         heights = [item[2] for item in fixes if item[2] is not None]
         nhn = round(statistics.mean(heights), 3) if heights else None
         stored_nhn = nhn if self.store_nhn_height.isChecked() else None
-        f = QgsFeature(self.layer.fields())
-        f.setGeometry(QgsGeometry.fromPoint(QgsPoint(x, y, stored_nhn if stored_nhn is not None else ell)))
+        geometry = QgsGeometry.fromPoint(QgsPoint(x, y, stored_nhn if stored_nhn is not None else ell))
         first = fixes[-1][0]
-        h_acc = [a[0].accuracy_height for a in fixes if a[0].accuracy_height is not None]
-        xy_acc = [a[0].accuracy_2d for a in fixes if a[0].accuracy_2d is not None]
-        vals = {"Rechtswert": x, "Hochwert": y, "Genauigkeit 2D": statistics.mean(xy_acc) if xy_acc else None, "Höhe_NHN": stored_nhn,
-                "Höhe_Ellipsoid": ell, "Genauigkeit Höhe": statistics.mean(h_acc) if h_acc else None, "PDOP": first.pdop,
+        vals = {"Rechtswert": x, "Hochwert": y, "Höhe_NHN": stored_nhn,
+                "Höhe_Ellipsoid": ell, "PDOP": first.pdop,
                 "Satelliten": int(statistics.mean(a[0].satellites for a in fixes)), "Epochen": len(fixes), "Uhrzeit_GPS": first.utc,
                 "Datum": date.today().strftime("%Y.%m.%d")}
-        f.setAttributes([vals.get(field.name()) for field in self.layer.fields()])
-        self.layer.startEditing(); self.layer.addFeature(f)
-        if not self.layer.commitChanges():
+        attributes = {self.layer.fields().indexFromName(name): value
+                      for name, value in vals.items()
+                      if self.layer.fields().indexFromName(name) >= 0}
+        f = QgsVectorLayerUtils.createFeature(self.layer, geometry, attributes)
+        started_here = not self.layer.isEditable()
+        save_error = None
+        if started_here and not self.layer.startEditing():
+            save_error = self.t("measurement.save.not_started")
+        elif not self.layer.addFeature(f):
+            save_error = "; ".join(self.layer.commitErrors()) or self.t("measurement.save.add_failed")
+            if started_here:
+                self.layer.rollBack()
+        else:
+            form_feature = self.layer.getFeature(f.id())
+            if not form_feature.isValid():
+                form_feature = f
+            if (self.capture_extra_attributes.isChecked() and self._has_extra_attributes()
+                    and not self.iface.openFeatureForm(self.layer, form_feature, False, True)):
+                if started_here:
+                    self.layer.rollBack()
+                elif not self.layer.deleteFeature(form_feature.id()):
+                    QMessageBox.critical(
+                        self, self.t("measurement.save.failed.title"),
+                        self.t("measurement.save.failed", error=self.t("measurement.save.add_failed")))
+            elif started_here and not self.layer.commitChanges():
+                save_error = "; ".join(self.layer.commitErrors())
+                self.layer.rollBack()
+        if save_error:
             QMessageBox.critical(self, self.t("measurement.save.failed.title"),
-                                 self.t("measurement.save.failed", error="; ".join(self.layer.commitErrors())))
+                                 self.t("measurement.save.failed", error=save_error))
         self.epochs = []; self.progress.setValue(0); self._refresh_table()
         self.stability_label.clear()
         if rejected:
@@ -671,28 +743,111 @@ class SurveyDock(QDockWidget):
             return fixes
         median_x = statistics.median(item[1].x() for item in fixes)
         median_y = statistics.median(item[1].y() for item in fixes)
-        median_h = statistics.median(item[0].ellipsoid_height for item in fixes)
+        median_h = statistics.median(item[3] for item in fixes)
         return [item for item in fixes
                 if math.hypot(item[1].x() - median_x, item[1].y() - median_y) <= self.outlier_xy.value()
-                and abs(item[0].ellipsoid_height - median_h) <= self.outlier_z.value()]
+                and abs(item[3] - median_h) <= self.outlier_z.value()]
 
     def _refresh_table(self):
         if not self.layer: return
-        self.layer.reload(); features = list(self.layer.getFeatures())
-        self.table.setRowCount(len(features))
-        names = ["fid", "Rechtswert", "Hochwert", "Höhe_NHN", "Höhe_Ellipsoid", "Genauigkeit 2D", "PDOP", "Satelliten", "Uhrzeit_GPS", "Datum"]
-        for row, feat in enumerate(features):
-            for col, name in enumerate(names):
-                idx = self.layer.fields().indexFromName(name)
-                value = feat.id() if name == "fid" else (feat[idx] if idx >= 0 else "")
-                if name in ("Rechtswert", "Hochwert", "Höhe_NHN", "Höhe_Ellipsoid") and value is not None:
-                    shown = f"{float(value):.3f}"
-                elif name == "PDOP" and value is not None:
-                    shown = f"{float(value):.2f}"
-                else:
-                    shown = "" if value is None else str(value)
-                self.table.setItem(row, col, QTableWidgetItem(shown))
-        self.table.resizeColumnsToContents()
+        if not self.layer.isEditable():
+            self.layer.reload()
+        features = list(self.layer.getFeatures())
+        fields = [field for field in self.layer.fields() if field.name().lower() != "fid"]
+        self.table_field_names = ["fid"] + [field.name() for field in fields]
+        labels = {
+            "Rechtswert": "table.easting", "Hochwert": "table.northing",
+            "Höhe_NHN": "table.height_nhn", "Höhe_Ellipsoid": "table.height_ellipsoid",
+            "PDOP": "table.pdop", "Satelliten": "table.satellites",
+            "Epochen": "table.epochs", "Uhrzeit_GPS": "table.gps_time", "Datum": "table.date",
+        }
+        headers = [self.t("table.fid")]
+        headers.extend(self.t(labels[field.name()]) if field.name() in labels else field.name()
+                       for field in fields)
+        self._table_updating = True
+        was_blocked = self.table.blockSignals(True)
+        try:
+            self.table.setColumnCount(len(self.table_field_names))
+            self.table.setHorizontalHeaderLabels(headers)
+            self.table.setRowCount(len(features))
+            managed_fields = set(self._required_plugin_schema())
+            for row, feature in enumerate(features):
+                fid_item = QTableWidgetItem(str(feature.id()))
+                fid_item.setFlags(fid_item.flags() & ~ITEM_IS_EDITABLE)
+                self.table.setItem(row, 0, fid_item)
+                for col, field in enumerate(fields, start=1):
+                    field_index = self.layer.fields().indexFromName(field.name())
+                    value = self._variant_value(feature.attribute(field.name()))
+                    if field.name() in ("Rechtswert", "Hochwert", "Höhe_NHN", "Höhe_Ellipsoid") and value is not None:
+                        shown = f"{float(value):.3f}"
+                    elif field.name() == "PDOP" and value is not None:
+                        shown = f"{float(value):.2f}"
+                    else:
+                        shown = "" if value is None else str(value)
+                    item = QTableWidgetItem(shown)
+                    if (field.name() in managed_fields or field.isReadOnly()
+                            or self.layer.editFormConfig().readOnly(field_index)):
+                        item.setFlags(item.flags() & ~ITEM_IS_EDITABLE)
+                    self.table.setItem(row, col, item)
+            self.table.resizeColumnsToContents()
+        finally:
+            self.table.blockSignals(was_blocked)
+            self._table_updating = False
+
+    def _table_item_changed(self, item):
+        if self._table_updating or not self.layer or item.column() <= 0:
+            return
+        if item.column() >= len(self.table_field_names):
+            return
+        field_name = self.table_field_names[item.column()]
+        if field_name in self._required_plugin_schema():
+            return
+        fid_item = self.table.item(item.row(), 0)
+        if not fid_item:
+            return
+        field_index = self.layer.fields().indexFromName(field_name)
+        if field_index < 0:
+            return
+        feature_id = int(fid_item.text())
+        field = self.layer.fields().at(field_index)
+        text = item.text().strip()
+        try:
+            type_name = field.typeName().lower()
+            if text == "":
+                value = None
+            elif "bool" in type_name:
+                value = text.lower() in ("1", "true", "yes", "ja")
+            elif field.type() == FIELD_INT or "int" in type_name:
+                value = int(text)
+            elif field.type() == FIELD_DOUBLE or any(part in type_name for part in ("real", "double", "float", "numeric", "decimal")):
+                value = float(text.replace(",", "."))
+            else:
+                value = text
+        except ValueError:
+            QMessageBox.warning(self, self.t("table.edit.failed.title"),
+                                self.t("table.edit.invalid", field=field_name, value=text))
+            self._refresh_table()
+            return
+
+        started_here = not self.layer.isEditable()
+        if started_here and not self.layer.startEditing():
+            QMessageBox.warning(self, self.t("table.edit.failed.title"),
+                                self.t("table.edit.failed", error=self.t("table.edit.not_started")))
+            self._refresh_table()
+            return
+        if not self.layer.changeAttributeValue(feature_id, field_index, value):
+            if started_here:
+                self.layer.rollBack()
+            QMessageBox.warning(self, self.t("table.edit.failed.title"),
+                                self.t("table.edit.failed", error=field_name))
+            self._refresh_table()
+            return
+        if started_here and not self.layer.commitChanges():
+            error = "; ".join(self.layer.commitErrors())
+            self.layer.rollBack()
+            QMessageBox.warning(self, self.t("table.edit.failed.title"),
+                                self.t("table.edit.failed", error=error))
+        self._refresh_table()
 
     def _delete_selected(self):
         if not self.layer: return
@@ -754,7 +909,7 @@ class SurveyDock(QDockWidget):
                 rx, ry = rover.x() - self.helper.x(), rover.y() - self.helper.y()
                 along = rx * ux + ry * uy
                 cross = ux * ry - uy * rx
-                self.station_label.setText(f"{length - along:+.3f} m")
+                self.station_label.setText(f"{along - length:+.3f} m")
                 self.offset_label.setText(f"{-cross:+.3f} m")
 
     def showEvent(self, event):

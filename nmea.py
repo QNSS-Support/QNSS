@@ -10,8 +10,6 @@ class Fix:
     pdop: float
     hdop: float
     utc: str
-    accuracy_2d: float = None
-    accuracy_height: float = None
     gns_status: str = None
     correction_age: float = None
     station_id: str = None
@@ -58,8 +56,6 @@ class NmeaParser:
         self.gsa_pdop = None
         self.gsa_hdop = None
         self.gns_status = None
-        self.gst_accuracy_2d = None
-        self.gst_accuracy_height = None
 
     def feed(self, line):
         line = line.strip()
@@ -81,14 +77,6 @@ class NmeaParser:
                 self.gsa_pdop = float(f[15]) if f[15] else None
                 self.gsa_hdop = float(f[16]) if len(f) > 16 and f[16] else None
                 return None
-            if kind == "GST" and len(f) > 8:
-                # GST: latitude, longitude and altitude standard deviations (metres).
-                lat_sigma = float(f[6]) if f[6] else None
-                lon_sigma = float(f[7]) if f[7] else None
-                self.gst_accuracy_2d = ((lat_sigma ** 2 + lon_sigma ** 2) ** 0.5
-                                        if lat_sigma is not None and lon_sigma is not None else None)
-                self.gst_accuracy_height = float(f[8]) if f[8] else None
-                return None
             if kind != "GGA" or len(f) < 12 or not f[2] or not f[4]:
                 return None
             # GGA altitude is orthometric (MSL); geoid separation converts it to ellipsoid height.
@@ -99,7 +87,7 @@ class NmeaParser:
             fix = Fix(_coordinate(f[2], f[3], 2), _coordinate(f[4], f[5], 3), msl + geoid_sep,
                       int(f[6] or 0), int(f[7] or 0), self.gsa_pdop,
                       float(f[8]) if f[8] else self.gsa_hdop, _format_utc(f[1]),
-                      self.gst_accuracy_2d, self.gst_accuracy_height, self.gns_status,
+                      self.gns_status,
                       correction_age, station_id)
             self.gga = fix
             return fix
